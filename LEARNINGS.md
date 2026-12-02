@@ -229,7 +229,10 @@ Each entry looks like:
 
 ## Menu-bar identity comes from the running bundle
 
-The menu's disabled first row and its screenshot renderer share
+The menu's actionable first row and its screenshot renderer share
 `AppDelegate.menuBarTitle`, which reads `CFBundleShortVersionString` from
 `Bundle.main`. Keep both the plain and attributed NSMenuItem titles in sync.
 The Quit action remains `Quit OBScene`.
+The row targets the existing `openSettings` action, as does Settings and the
+app's normal reopen path. It must reveal the existing control window when one
+exists, without introducing another window owner or starting OBS outputs.

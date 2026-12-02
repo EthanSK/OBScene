@@ -136,7 +136,7 @@ struct MenuBarDropdownMockupView: View {
     private func headerRow(title: String, bold: Bool) -> some View {
         Text(title)
             .font(.system(size: 12, weight: bold ? .bold : .regular))
-            .foregroundColor(Color.white.opacity(0.55))
+            .foregroundColor(Color.white.opacity(0.9))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
     }

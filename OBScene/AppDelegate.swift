@@ -395,8 +395,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.autoenablesItems = false
 
         // Section: status
-        let header = NSMenuItem(title: Self.menuBarTitle, action: nil, keyEquivalent: "")
-        header.isEnabled = false
+        // Ethan's first name/version row opens the existing Settings control window. — GPT-6.1 Sol
+        let header = NSMenuItem(title: Self.menuBarTitle, action: #selector(openSettings), keyEquivalent: "")
+        header.target = self
         header.attributedTitle = NSAttributedString(
             string: Self.menuBarTitle,
             attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold)]
