@@ -7,6 +7,15 @@
     <language>en</language>
     <atom:link href="https://ethansk.github.io/OBScene/appcast.xml" rel="self" type="application/rss+xml" />
     <item>
+      <title>OBScene v1.68</title>
+      <pubDate>Wed, 02 Dec 2026 17:08:15 +0000</pubDate>
+      <sparkle:version>16800</sparkle:version>
+      <sparkle:shortVersionString>1.68.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/EthanSK/OBScene/releases/tag/v1.68</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/EthanSK/OBScene/releases/download/v1.68/OBScene-1.68.0-mac-universal.zip" length="4440334" type="application/octet-stream" sparkle:version="16800" sparkle:shortVersionString="1.68.0" sparkle:edSignature="I1dsv6kBI8k0VGGR6Mcyd4kCzrMHkCiwqtjNjeISAVrfIqG4I4jOrDZ0fmWyYZikZsZCvwYZAAGesoNr+vs1Bw==" />
+    </item>
+    <item>
       <title>OBScene v1.67</title>
       <pubDate>Wed, 02 Dec 2026 15:09:10 +0000</pubDate>
       <sparkle:version>16700</sparkle:version>
