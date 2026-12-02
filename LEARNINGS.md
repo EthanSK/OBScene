@@ -226,3 +226,10 @@ Each entry looks like:
 **Commit:** none
 **Guard:** This LEARNINGS entry — stops future agents chasing a phantom scene-switch bug in DisplayMonitor/USBMonitor/VerifiedSetEngine.
 ---
+
+## Menu-bar identity comes from the running bundle
+
+The menu's disabled first row and its screenshot renderer share
+`AppDelegate.menuBarTitle`, which reads `CFBundleShortVersionString` from
+`Bundle.main`. Keep both the plain and attributed NSMenuItem titles in sync.
+The Quit action remains `Quit OBScene`.

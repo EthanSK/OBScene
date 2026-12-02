@@ -85,7 +85,7 @@ struct MenuBarDropdownMockupView: View {
     /// `AppDelegate.setupMenuBar()` exactly.
     private var menuContent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            headerRow(title: "OBScene", bold: true)
+            headerRow(title: AppDelegate.menuBarTitle, bold: true)
             statusRow(icon: "circle.fill",
                       iconColor: .green,
                       text: "OBS: Connected")

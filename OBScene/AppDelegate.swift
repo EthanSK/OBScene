@@ -375,6 +375,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Menu bar
 
+    /// Shares the running bundle's menu-bar app identity with the screenshot renderer. — GPT-6.1 Sol
+    static var menuBarTitle: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+        return "OBScene \(version)"
+    }
+
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
@@ -389,10 +395,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.autoenablesItems = false
 
         // Section: status
-        let header = NSMenuItem(title: "OBScene", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: Self.menuBarTitle, action: nil, keyEquivalent: "")
         header.isEnabled = false
         header.attributedTitle = NSAttributedString(
-            string: "OBScene",
+            string: Self.menuBarTitle,
             attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold)]
         )
         menu.addItem(header)
