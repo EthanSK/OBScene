@@ -146,6 +146,19 @@ SIGN_IDENTITY="Developer ID Application: Ethan Sarif-Kattan (T34G959ZG8)" \
   ./scripts/build-app.sh
 ```
 
+## Agent-maintained local replacement
+
+On Ethan's Mac, follow the canonical [local installation workflow](/Users/ethansarif-kattan/.codex/skills/development-workflow/references/local-installation.md)
+and [temporary staging rule](/Users/ethansarif-kattan/.codex/skills/development-workflow/references/macos-app-artifacts.md#temporary-staging-for-installed-apps)
+before replacing an installed bundle, including from one-off commands. These
+local links are agent instructions. The scripts above build, sign and package
+artifacts; they do not perform a local installed-app replacement.
+
+Preserve OBScene's configured profiles and transfers. Normal startup can initiate
+configured backup and retention work, so launching it is not an inert installation
+check. Keep OBS recording and other live outputs intact. Normal DMG installation
+and Sparkle updates retain their existing supported mechanisms.
+
 ## Workflow files
 
 - [`.github/workflows/release.yml`](../.github/workflows/release.yml) — build, sign, notarise, publish, sign update, update appcast

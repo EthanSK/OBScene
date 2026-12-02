@@ -23,6 +23,11 @@ OBSCENE_RENDER_SETTINGS_HEIGHT=1200 \
 build/OBScene.app/Contents/MacOS/OBScene
 ```
 
+## Local app replacement on Ethan's Mac
+
+- Before replacing the installed OBScene bundle, follow the canonical [local installation workflow](/Users/ethansarif-kattan/.codex/skills/development-workflow/references/local-installation.md) and [temporary staging rule](/Users/ethansarif-kattan/.codex/skills/development-workflow/references/macos-app-artifacts.md#temporary-staging-for-installed-apps), including for one-off installation commands. Keep build and signing details in [docs/RELEASING.md](docs/RELEASING.md).
+- Preserve configured profiles and transfers. Normal OBScene startup can initiate configured backup and retention work; do not launch it merely to verify an installation when that would disturb connected storage or OBS outputs. Leave the standard Sparkle updater unchanged.
+
 ## Publishing
 
 - After completing each requested OBScene change, commit it and push its branch unless Ethan explicitly says not to publish it.
