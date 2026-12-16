@@ -1,6 +1,6 @@
 {
-  "version": "1.68.0",
-  "displayVersion": "v1.68",
+  "version": "1.69.0",
+  "displayVersion": "v1.69",
   "source": "OBScene/Info.plist",
   "downloadUrl": "https://github.com/EthanSK/OBScene/releases/latest/download/OBScene-latest-mac-universal.zip",
   "releasesUrl": "https://github.com/EthanSK/OBScene/releases/latest",
