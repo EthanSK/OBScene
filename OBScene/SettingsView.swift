@@ -506,8 +506,7 @@ struct SettingsView: View {
                          : "Fires when the trigger condition stops being true.")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Spacer()
                 }
@@ -568,6 +567,14 @@ struct SettingsView: View {
                     usbTriggerSettings(profile: profile)
                 case .wake:
                     wakeTriggerSettings(profile: profile)
+                }
+
+                if profile.wrappedValue.triggerType != .wake {
+                    Toggle("Run at login", isOn: profile.runAtLogin)
+                    Text("Runs this profile if its mode matches when OBScene starts at login. Uses the same delay, script and OBS actions.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 HStack {

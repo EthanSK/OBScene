@@ -529,6 +529,38 @@ struct TriggerProfile: Codable, Equatable, Identifiable {
     /// Whether this profile fires on plug-in or plug-out. Defaults to plug-in
     /// for newly-created profiles.
     var mode: ProfileTriggerMode = .plugIn
+    var runAtLogin: Bool = false
+
+    var hasUSBDeviceName: Bool {
+        !usbDeviceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func matchesUSBDevice(names: [String]) -> Bool {
+        hasUSBDeviceName && names.contains { $0.localizedCaseInsensitiveContains(usbDeviceName) }
+    }
+
+    func matchesConnection(_ connected: Bool) -> Bool {
+        switch mode {
+        case .plugIn: return connected
+        case .plugOut: return !connected
+        }
+    }
+
+    // "Dock and undock" can use a display threshold, a USB adapter, or both.
+    // A failed hardware query can't establish that a device is unplugged. — GPT-6.3 Astra
+    func matchesLogin(externalDisplays: Int?, usbNames: [String]?) -> Bool {
+        guard isEnabled, runAtLogin else { return false }
+        switch triggerType {
+        case .display:
+            guard let externalDisplays else { return false }
+            return matchesConnection(externalDisplays >= requiredExternalDisplays)
+        case .usbDevice:
+            guard let usbNames, hasUSBDeviceName else { return false }
+            return matchesConnection(matchesUSBDevice(names: usbNames))
+        case .wake:
+            return false
+        }
+    }
 
     // Display trigger settings
     var requiredExternalDisplays: Int = 1
@@ -636,7 +668,7 @@ struct TriggerProfile: Codable, Equatable, Identifiable {
     // intermediate `onConnect` / `onDisconnect` JSON keys onto our
     // `legacy*` properties so an existing dev build's data round-trips too.
     enum CodingKeys: String, CodingKey {
-        case id, name, isEnabled, triggerType, mode
+        case id, name, isEnabled, triggerType, mode, runAtLogin
         case requiredExternalDisplays, usbDeviceName
         case selectedSceneCollection, selectedProfile, selectedScene
         case actions
@@ -662,6 +694,7 @@ struct TriggerProfile: Codable, Equatable, Identifiable {
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? name
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? isEnabled
+        runAtLogin = try container.decodeIfPresent(Bool.self, forKey: .runAtLogin) ?? runAtLogin
         triggerType = try container.decodeIfPresent(TriggerType.self, forKey: .triggerType) ?? triggerType
         mode = try container.decodeIfPresent(ProfileTriggerMode.self, forKey: .mode) ?? mode
         requiredExternalDisplays = try container.decodeIfPresent(Int.self, forKey: .requiredExternalDisplays) ?? requiredExternalDisplays
@@ -1046,6 +1079,22 @@ struct AppConfig: Codable, Equatable {
     }
 }
 
+// Resolve once, before ConfigStore.shared runs any migrations. A screenshot
+// may have been given sample profiles through the argument domain. — GPT-6.3 Astra
+enum OffscreenRender: String, CaseIterable {
+    case settings = "OBSCENE_RENDER_SETTINGS"
+    case menu = "OBSCENE_RENDER_MENU"
+    case transfers = "OBSCENE_RENDER_FILE_TRANSFERS"
+
+    static let request: (view: OffscreenRender, path: String)? = {
+        let environment = ProcessInfo.processInfo.environment
+        for view in allCases {
+            if let path = environment[view.rawValue] { return (view, path) }
+        }
+        return nil
+    }()
+}
+
 class ConfigStore: ObservableObject {
     static let shared = ConfigStore()
 
@@ -1056,8 +1105,10 @@ class ConfigStore: ObservableObject {
     }
 
     private let key = "OBSceneConfig"
+    private let persistsChanges: Bool
 
     private init() {
+        persistsChanges = OffscreenRender.request == nil
         if let data = UserDefaults.standard.data(forKey: key),
            let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) {
             self.config = decoded
@@ -1068,13 +1119,14 @@ class ConfigStore: ObservableObject {
         config.expandLegacyProfilesIfNeeded()
     }
 
-    /// Isolated store for offscreen visual QA. It never reads or writes the
-    /// user's singleton unless the rendered controls are actually edited.
+    /// Preview edits stay in memory even when a control changes on appearance.
     init(previewConfig: AppConfig) {
+        persistsChanges = false
         config = previewConfig
     }
 
     private func save() {
+        guard persistsChanges else { return }
         if let encoded = try? JSONEncoder().encode(config) {
             UserDefaults.standard.set(encoded, forKey: key)
         }
@@ -1096,15 +1148,6 @@ class ConfigStore: ObservableObject {
         }
     }
 
-    /// Returns all enabled display-trigger profiles of the given mode whose
-    /// threshold is met by the given external display count.
-    func displayProfilesReadyToFire(externalDisplayCount: Int,
-                                    mode: ProfileTriggerMode) -> [TriggerProfile] {
-        return enabledProfiles(ofType: .display, mode: mode).filter {
-            externalDisplayCount >= $0.requiredExternalDisplays
-        }
-    }
-
     /// Returns all enabled USB-trigger profiles of the given mode whose
     /// hardware name OR any mounted volume label matches the user-configured
     /// `usbDeviceName` (case-insensitive substring).
@@ -1113,10 +1156,7 @@ class ConfigStore: ObservableObject {
                              mode: ProfileTriggerMode) -> [TriggerProfile] {
         let candidates = [deviceName] + volumeLabels
         return enabledProfiles(ofType: .usbDevice, mode: mode).filter { profile in
-            guard !profile.usbDeviceName.isEmpty else { return false }
-            return candidates.contains { candidate in
-                candidate.localizedCaseInsensitiveContains(profile.usbDeviceName)
-            }
+            profile.matchesUSBDevice(names: candidates)
         }
     }
 }

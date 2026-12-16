@@ -1,8 +1,21 @@
+// Run with scripts/run-tests.sh to check saved profiles and trigger decisions without controlling OBS.
 import Foundation
 
 @main
 struct AppConfigTests {
     static func main() throws {
+        // This test executable has its own preferences domain. Exercise both
+        // the store created at launch and the one used for sample data.
+        let previous = UserDefaults.standard.data(forKey: "OBSceneConfig")
+        setenv("OBSCENE_RENDER_SETTINGS", "unused.png", 1)
+        precondition(OffscreenRender.request?.view == .settings)
+        ConfigStore.shared.config.profiles = [TriggerProfile()]
+        precondition(UserDefaults.standard.data(forKey: "OBSceneConfig") == previous)
+        let preview = ConfigStore(previewConfig: AppConfig())
+        preview.config.profiles = [TriggerProfile()]
+        precondition(UserDefaults.standard.data(forKey: "OBSceneConfig") == previous)
+        unsetenv("OBSCENE_RENDER_SETTINGS")
+
         let decoder = JSONDecoder()
 
         guard TriggerProfile().delayBetweenActions == 2 else {
@@ -235,6 +248,54 @@ struct AppConfigTests {
             fatalError("dropping a profile on itself must not reorder tabs")
         }
 
-        print("AppConfig tests passed (25 tests)")
+        try testLoginProfiles(legacy: legacyProfile, wake: wakeProfile)
+        print("AppConfig tests passed, including login profiles")
+    }
+
+    private static func testLoginProfiles(legacy: TriggerProfile, wake: TriggerProfile) throws {
+        var docked = TriggerProfile()
+        docked.requiredExternalDisplays = 2
+        precondition(!legacy.runAtLogin && !docked.runAtLogin)
+        docked.runAtLogin = true
+        docked.triggerDelay = 50
+        var undocked = TriggerProfile()
+        undocked.mode = .plugOut
+        undocked.runAtLogin = true
+        undocked.requiredExternalDisplays = 2
+        undocked.triggerDelay = 20
+
+        var adapter = TriggerProfile()
+        adapter.triggerType = .usbDevice
+        adapter.usbDeviceName = "Adapter"
+        adapter.runAtLogin = true
+        var absent = adapter
+        absent.id = UUID()
+        absent.mode = .plugOut
+
+        var disabled = docked
+        disabled.isEnabled = false
+        var unconfigured = absent
+        unconfigured.usbDeviceName = " "
+        var wakeOnly = wake
+        wakeOnly.runAtLogin = true
+        let profiles = [docked, undocked, adapter, absent, disabled, unconfigured, wakeOnly, legacy]
+        let saved = try JSONDecoder().decode([TriggerProfile].self, from: JSONEncoder().encode(profiles))
+        precondition(saved == profiles)
+        func matching(_ displays: Int?, _ usb: [String]?) -> [TriggerProfile] {
+            saved.filter { $0.matchesLogin(externalDisplays: displays, usbNames: usb) }
+        }
+        precondition(matching(2, ["USB ADAPTER", "Adapter"]) == [docked, adapter])
+        precondition(matching(1, ["Keyboard"]) == [undocked, absent])
+        precondition(matching(0, []) == [undocked, absent])
+        precondition(matching(3, []) == [docked, absent])
+        precondition(matching(1, ["Adapter"]) == [undocked, adapter])
+        precondition(matching(nil, nil).isEmpty)
+        precondition(matching(2, nil) == [docked])
+        precondition(matching(nil, ["adapter"]) == [adapter])
+        precondition(!undocked.matchesLogin(externalDisplays: 2, usbNames: nil))
+        adapter.runAtLogin = false
+        precondition(!adapter.matchesLogin(externalDisplays: nil, usbNames: ["Adapter"]))
+        precondition(adapter.matchesUSBDevice(names: ["Disk", "Backup Adapter"]))
+        precondition(WakeTriggerPolicy.profilesToFire(from: saved) == [wakeOnly])
     }
 }

@@ -8,6 +8,14 @@ Maintained by the `learnings` skill — see `~/.claude/skills/learnings/skill.md
 
 An acknowledged StartStream request can precede actual live output. Subscribe to the Outputs events already used by recording recovery. Report the streaming start only for StreamStateChanged with OBS_WEBSOCKET_OUTPUT_STARTED. This also alerts on a start initiated in OBS itself and keeps recording capture recovery independent. The capture-recovery suite checks the intermediate, stopped and unrelated recording states.
 
+## 2026-12-16 — Match the dock at login without faking hardware events
+
+The display and USB monitors start with the current hardware as their baseline. A dock already present at login produces no new connection. Match opted-in profiles against that baseline, then use the existing cancellable trigger queue. Recheck the condition before running a script or touching OBS. A missing hardware result is different from a confirmed disconnect. Keep wake, manual launches, USB changes and recording transfers independent. Run `scripts/run-tests.sh` to check the profile selection and persistence cases.
+
+## 2026-12-16 — Keep screenshot settings in memory
+
+An offscreen launch initializes the shared store before rendering a separate preview. Either store can save during migration or view setup. Keep both read-only on disk during rendering. A temporary home directory alone does not isolate macOS preferences. Use a separate test bundle identifier for sample profiles and check that rendering leaves preferences unchanged.
+
 ## Format
 
 Each entry looks like:

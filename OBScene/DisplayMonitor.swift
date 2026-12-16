@@ -98,6 +98,20 @@ class DisplayMonitor {
         cancelAllCaptureRecovery()
     }
 
+    func scheduleLoginTriggers() {
+        let profiles = ConfigStore.shared.config.profiles.filter { $0.isEnabled && $0.runAtLogin }
+        guard !profiles.isEmpty else { return }
+
+        let displays = updateDisplayCount() ? externalDisplayCount : nil
+        let names = USBMonitor.shared.connectedDeviceMatchNames
+        let matching = profiles.filter { $0.matchesLogin(externalDisplays: displays, usbNames: names) }
+        ActivityLog.shared.log(.info,
+            "Login: external displays=\(displays.map(String.init) ?? "unknown"), USB available=\(names != nil), matching profiles=\(matching.count)")
+        for profile in matching {
+            scheduleTrigger(for: profile, source: .login)
+        }
+    }
+
     fileprivate func handleDisplayChange() {
         let previousCount = externalDisplayCount
         updateDisplayCount()
@@ -178,19 +192,22 @@ class DisplayMonitor {
 
     }
 
-    private func updateDisplayCount() {
-        var displayCount: UInt32 = 0
-        CGGetActiveDisplayList(0, nil, &displayCount)
+    @discardableResult
+    private func updateDisplayCount() -> Bool {
+        guard let counts = Self.readDisplayCounts() else { return false }
+        activeDisplayCount = counts.active
+        externalDisplayCount = counts.external
+        builtInDisplayOnline = counts.active != counts.external
+        return true
+    }
 
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-        CGGetActiveDisplayList(displayCount, &displays, &displayCount)
-
-        // Subtract 1 for the built-in display
-        let builtInDisplay = displays.first { CGDisplayIsBuiltin($0) != 0 }
-        activeDisplayCount = Int(displayCount)
-        builtInDisplayOnline = builtInDisplay != nil
-        let externalCount = builtInDisplay != nil ? Int(displayCount) - 1 : Int(displayCount)
-        externalDisplayCount = max(0, externalCount)
+    private static func readDisplayCounts() -> (active: Int, external: Int)? {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return nil }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &displays, &count) == .success, count > 0 else { return nil }
+        let external = displays.prefix(Int(count)).filter { CGDisplayIsBuiltin($0) == 0 }
+        return (Int(count), external.count)
     }
 
     /// True iff this profile has any OBS-facing work configured — an
@@ -206,25 +223,38 @@ class DisplayMonitor {
             || !profile.selectedScene.isEmpty
     }
 
+    private enum TriggerSource: String {
+        case display = "Display"
+        case usb = "USB"
+        case wake = "Wake / lid-open"
+        case login = "Login"
+    }
+
     private func scheduleTrigger(
         for profile: TriggerProfile,
-        eventLabel: String = "Display"
+        source: TriggerSource = .display
     ) {
         cancelPendingTrigger(for: profile.id)
 
         let profileId = profile.id
         let delay = profile.triggerDelay
         let workItem = DispatchWorkItem { [weak self] in
-            self?.executeTrigger(for: profileId)
+            self?.executeTrigger(for: profileId, atLogin: source == .login)
         }
         triggerWorkItems[profileId] = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(delay), execute: workItem)
 
-        print("[OBScene] \(eventLabel) trigger scheduled in \(delay)s for profile '\(profile.name)'")
+        print("[OBScene] \(source.rawValue) trigger scheduled in \(delay)s for profile '\(profile.name)'")
         ActivityLog.shared.log(
             .triggerScheduled,
-            "\(eventLabel) trigger scheduled in \(delay)s (\(profile.name))"
+            "\(source.rawValue) trigger scheduled in \(delay)s (\(profile.name))"
         )
+
+        // Login can start partway through dock enumeration. Don't launch OBS
+        // with a provisional selection before the profile's delay has elapsed.
+        // A configured restart needs the normal connection warm-up if OBS is
+        // already open. The app starts that connection on launch.
+        guard source != .login else { return }
 
         // Kick off OBS auto-launch + WebSocket warm-up in parallel with the
         // countdown so that by the time the delay elapses, OBS is hopefully
@@ -285,7 +315,7 @@ class DisplayMonitor {
             from: ConfigStore.shared.config.profiles
         )
         for profile in wakeProfiles {
-            scheduleTrigger(for: profile, eventLabel: "Wake / lid-open")
+            scheduleTrigger(for: profile, source: .wake)
         }
 
         // Lid-open and other system wakes can return ScreenCaptureKit with its
@@ -439,14 +469,7 @@ class DisplayMonitor {
             return
         }
 
-        let conditionStillMatches: Bool
-        switch profile.mode {
-        case .plugIn:
-            conditionStillMatches = externalDisplayCount >= profile.requiredExternalDisplays
-        case .plugOut:
-            conditionStillMatches = externalDisplayCount < profile.requiredExternalDisplays
-        }
-        guard conditionStillMatches else {
+        guard profile.matchesConnection(externalDisplayCount >= profile.requiredExternalDisplays) else {
             ActivityLog.shared.log(
                 .info,
                 "Wake reconciliation skipped: display condition no longer matches '\(profile.name)'"
@@ -547,42 +570,7 @@ class DisplayMonitor {
 
     /// Schedule a trigger for a USB profile.
     func scheduleUSBTrigger(for profile: TriggerProfile) {
-        let delay = profile.triggerDelay
-        let profileId = profile.id
-
-        // Cancel any existing pending trigger for this profile.
-        cancelPendingTrigger(for: profileId)
-
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.executeTrigger(for: profileId)
-        }
-        triggerWorkItems[profileId] = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(delay), execute: workItem)
-
-        print("[OBScene] USB trigger scheduled in \(delay)s for profile '\(profile.name)'")
-        ActivityLog.shared.log(.triggerScheduled, "USB trigger scheduled in \(delay)s (\(profile.name))")
-
-        // Kick off OBS auto-launch in parallel. Skipped for script-only
-        // profiles so the hook doesn't incur an unexpected OBS launch.
-        let obs = OBSWebSocketManager.shared
-        let config = ConfigStore.shared.config
-        if Self.profileHasOBSWork(profile)
-            && !obs.isConnected
-            && config.hasBeenConfigured
-            && !config.obsHost.isEmpty
-        {
-            _ = obs.ensureConnected(
-                host: config.obsHost,
-                port: config.obsPort,
-                password: config.obsPassword,
-                autoLaunch: config.autoLaunchOBS,
-                timeoutSeconds: config.obsLaunchTimeoutSeconds,
-                selectedProfile: profile.selectedProfile,
-                selectedSceneCollection: profile.selectedSceneCollection,
-                selectedScene: profile.selectedScene,
-                onReady: { _ in }
-            )
-        }
+        scheduleTrigger(for: profile, source: .usb)
     }
 
     /// Cancel any pending trigger for a USB profile. Used when the matching
@@ -628,7 +616,7 @@ class DisplayMonitor {
         }
     }
 
-    func executeTrigger(for profileId: UUID, isSimulated: Bool = false) {
+    func executeTrigger(for profileId: UUID, isSimulated: Bool = false, atLogin: Bool = false) {
         triggerWorkItems.removeValue(forKey: profileId)
 
         // Look up the profile from the current config (it may have been edited
@@ -642,6 +630,15 @@ class DisplayMonitor {
         }
         if !isSimulated && !profile.isEnabled {
             print("[OBScene] Trigger fired but profile is disabled")
+            return
+        }
+        // The dock may finish enumerating or disappear during the configured
+        // delay. Recheck without consuming an edge meant for the live monitor.
+        if atLogin && !profile.matchesLogin(
+            externalDisplays: profile.triggerType == .display ? Self.readDisplayCounts()?.external : nil,
+            usbNames: profile.triggerType == .usbDevice ? USBMonitor.shared.currentDeviceMatchNames() : nil
+        ) {
+            ActivityLog.shared.log(.info, "Login trigger cancelled (\(profile.name))", userVisible: true)
             return
         }
         if !isSimulated && profile.triggerType == .display {

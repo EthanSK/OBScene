@@ -1,5 +1,7 @@
 import Cocoa
 import SwiftUI
+import Security
+import ServiceManagement
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
@@ -54,32 +56,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var appNapActivityToken: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // If OBSCENE_RENDER_SETTINGS=<path> is set, render the SettingsView
-        // to a PNG offscreen and exit. Used by the release screenshot script
-        // so we can capture the full settings view even on small external
-        // displays where a native window would be clamped to visibleFrame.
-        if let outputPath = ProcessInfo.processInfo.environment["OBSCENE_RENDER_SETTINGS"] {
-            renderSettingsToPNG(path: outputPath)
+        // Render before starting any monitors, transfers or OBS connections.
+        // The menu uses a SwiftUI facsimile because NSMenu isn't capturable.
+        if let request = OffscreenRender.request {
+            switch request.view {
+            case .settings: renderSettingsToPNG(path: request.path)
+            case .menu: renderMenuBarDropdownToPNG(path: request.path)
+            case .transfers: renderFileTransfersToPNG(path: request.path)
+            }
             exit(0)
         }
 
-        // If OBSCENE_RENDER_MENU=<path> is set, render a SwiftUI facsimile
-        // of the menu-bar dropdown (NSMenu isn't a capturable window, so we
-        // rebuild the same layout as a SwiftUI view and render it to PNG
-        // offscreen). Used by the README + landing page screenshots.
-        if let outputPath = ProcessInfo.processInfo.environment["OBSCENE_RENDER_MENU"] {
-            renderMenuBarDropdownToPNG(path: outputPath)
-            exit(0)
-        }
-
-        // Dedicated visual-QA render for the new transfer setup surface. It
-        // intentionally uses the real persisted rules (normally empty on the
-        // first run) without starting volume monitoring or touching files.
-        if let outputPath = ProcessInfo.processInfo.environment["OBSCENE_RENDER_FILE_TRANSFERS"] {
-            renderFileTransfersToPNG(path: outputPath)
-            exit(0)
-        }
-
+        let loginLaunch = Self.loginItemLaunch(NSAppleEventManager.shared().currentAppleEvent)
         beginAppNapSuppression()
 
         setupMenuBar()
@@ -147,11 +135,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         )
 
+        if Self.shouldRunLoginProfiles(loginLaunch: loginLaunch) {
+            displayMonitor.scheduleLoginTriggers()
+        }
+
         // Refresh menu state once up-front.
         refreshMenuState()
 
         let shouldShowSettingsOnLaunch =
-            !configStore.config.hasBeenConfigured || !Self.launchedAsLoginItem()
+            !configStore.config.hasBeenConfigured || loginLaunch == false
 
         if shouldShowSettingsOnLaunch {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
@@ -160,15 +152,39 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private static func launchedAsLoginItem() -> Bool {
-        guard let event = NSAppleEventManager.shared().currentAppleEvent else {
-            return true
-        }
+    static func loginItemLaunch(_ event: NSAppleEventDescriptor?) -> Bool? {
+        guard let event else { return nil }
         guard event.eventClass == kCoreEventClass, event.eventID == kAEOpenApplication else {
             return false
         }
-        let propDesc = event.paramDescriptor(forKeyword: keyAEPropData)
-        return propDesc?.enumCodeValue == keyAELaunchedAsLogInItem
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+            || event.paramDescriptor(forKeyword: keyAELaunchedAsLogInItem)?.booleanValue == true
+    }
+
+    // AppKit sometimes has no current Apple event. Only fall back to Launch at
+    // Login on the first start of the session. An updater relaunch must not
+    // restart OBS or run scripts a second time. — GPT-6.3 Astra
+    static func shouldRunLoginProfiles(
+        loginLaunch: Bool?,
+        defaults: UserDefaults = .standard,
+        session: String? = loginSessionID(),
+        registered: @autoclosure () -> Bool = SMAppService.mainApp.status == .enabled
+    ) -> Bool {
+        guard let session else { return loginLaunch == true }
+        let key = "OBScene.lastLoginSession"
+        guard defaults.string(forKey: key) != session else { return false }
+        defaults.set(session, forKey: key)
+        return loginLaunch ?? registered()
+    }
+
+    // Security session IDs survive app restarts but may repeat after a reboot. — GPT-6.3 Astra
+    private static func loginSessionID() -> String? {
+        var session: SecuritySessionId = 0
+        var boot = [CChar](repeating: 0, count: 37)
+        var size = boot.count
+        guard SessionGetInfo(callerSecuritySession, &session, nil) == errSecSuccess,
+              sysctlbyname("kern.bootsessionuuid", &boot, &size, nil, 0) == 0 else { return nil }
+        return "\(String(cString: boot)):\(session)"
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

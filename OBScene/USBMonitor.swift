@@ -110,27 +110,10 @@ class USBMonitor {
         guard !isMonitoring else { return }
         isMonitoring = true
 
-        // Take a snapshot of currently connected USB devices so we only fire
-        // triggers for NEW connections, not devices already plugged in at
-        // launch. Also seed the deviceInfo cache so the picker + any immediate
-        // disconnect event can see full metadata.
         deviceInfoCache.removeAll()
         connectedDeviceKeys.removeAll()
         volumeLabelsResolvedKeys.removeAll()
-
-        let initialDevices = currentUSBDevices()
-        connectedDeviceNames = Set(initialDevices.map { $0.name })
-        for info in initialDevices {
-            let key = Self.cacheKey(for: info)
-            connectedDeviceKeys.insert(key)
-            deviceInfoCache[key] = info
-            // Devices already mounted at launch don't need a labels-resolved
-            // follow-up — mark them so no retry ever reposts.
-            if !info.volumeLabels.isEmpty {
-                volumeLabelsResolvedKeys.insert(key)
-            }
-        }
-        print("[OBScene] USB monitor started. Currently connected: \(connectedDeviceNames)")
+        connectedDeviceNames.removeAll()
 
         notifyPort = IONotificationPortCreate(kIOMainPortDefault)
         guard let notifyPort = notifyPort else {
@@ -167,10 +150,21 @@ class USBMonitor {
             print("[OBScene] Failed to register for USB add notifications: \(addResult)")
         }
 
-        // Drain the initial iterator -- IOKit requires us to iterate existing
-        // matches before notifications start flowing. We already snapshot'd
-        // connectedDeviceNames above so we don't fire triggers for these.
-        drainIterator(addedIterator)
+        // Use IOKit's initial matches as the baseline so a dock added during
+        // registration cannot disappear between a separate scan and the drain.
+        let initialDevices = addResult == KERN_SUCCESS ? readDevices(from: addedIterator) : currentUSBDevices()
+        connectedDeviceNames = Set(initialDevices.map { $0.name })
+        for info in initialDevices {
+            let key = Self.cacheKey(for: info)
+            connectedDeviceKeys.insert(key)
+            deviceInfoCache[key] = info
+            // Devices already mounted at launch don't need a labels-resolved
+            // follow-up — mark them so no retry ever reposts.
+            if !info.volumeLabels.isEmpty {
+                volumeLabelsResolvedKeys.insert(key)
+            }
+        }
+        print("[OBScene] USB monitor started. Currently connected: \(connectedDeviceNames)")
 
         // Re-create the matching dict for removal (IOKit consumes it).
         guard let removalMatchingDict = IOServiceMatching(kIOUSBDeviceClassName) else {
@@ -236,13 +230,30 @@ class USBMonitor {
     /// monitor, then sorted by display label so repeat calls return a stable
     /// order for SwiftUI.
     func currentUSBDevices() -> [USBDeviceInfo] {
-        var devices: [USBDeviceInfo] = []
-        guard let matchingDict = IOServiceMatching(kIOUSBDeviceClassName) else { return devices }
+        readCurrentUSBDevices() ?? []
+    }
+
+    var connectedDeviceMatchNames: [String]? {
+        guard isMonitoring, addedIterator != 0, removedIterator != 0 else { return nil }
+        return deviceInfoCache.values.flatMap(\.matchableNames)
+    }
+
+    func currentDeviceMatchNames() -> [String]? {
+        readCurrentUSBDevices()?.flatMap(\.matchableNames)
+    }
+
+    private func readCurrentUSBDevices() -> [USBDeviceInfo]? {
+        guard let matchingDict = IOServiceMatching(kIOUSBDeviceClassName) else { return nil }
         var iterator: io_iterator_t = 0
 
         let result = IOServiceGetMatchingServices(kIOMainPortDefault, matchingDict, &iterator)
-        guard result == KERN_SUCCESS else { return devices }
+        guard result == KERN_SUCCESS else { return nil }
+        defer { IOObjectRelease(iterator) }
+        return readDevices(from: iterator)
+    }
 
+    private func readDevices(from iterator: io_iterator_t) -> [USBDeviceInfo] {
+        var devices: [USBDeviceInfo] = []
         var device = IOIteratorNext(iterator)
         while device != 0 {
             if let info = deviceInfo(for: device) {
@@ -251,8 +262,6 @@ class USBMonitor {
             IOObjectRelease(device)
             device = IOIteratorNext(iterator)
         }
-        IOObjectRelease(iterator)
-
         // De-dup on per-port key so same-name/same-model devices remain
         // separate when IOKit gives us a locationID.
         var seen = Set<String>()

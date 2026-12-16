@@ -110,6 +110,8 @@ open build/OBScene.app
 
 6. **Launch at Login** *(optional)*
    - Toggle it on so OBScene is always watching. You may need to approve it once in **System Settings → General → Login Items**.
+   - In **Trigger Settings**, turn on **Run at login** for each display or USB profile you want to run at startup. This is off by default. A plug-in profile runs if its display count is met or its USB device is present. A plug-out profile runs if the count is below its threshold or the device is absent.
+   - OBScene checks again after the profile’s usual delay. All configured actions still apply, including scripts, OBS restarts and recording or streaming changes. Wake profiles keep their separate trigger.
 
 ## Configure profiles
 
