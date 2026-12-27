@@ -155,6 +155,7 @@ struct SettingsView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .frame(maxWidth: 360)
             .padding(.vertical, 10)
 
@@ -171,6 +172,7 @@ struct SettingsView: View {
                     .environmentObject(configStore)
             }
         }
+        .windowZoom(minWidth: settingsSection == .fileTransfers ? 640 : 400, minHeight: 400)
         .frame(minWidth: 560, minHeight: 400)
         .onAppear {
             obsHost = configStore.config.obsHost

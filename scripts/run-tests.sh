@@ -103,3 +103,6 @@ xcrun swiftc \
   "$ROOT/scripts/test-obs-launch-arguments.swift"
 echo "[test] running OBS launch-argument tests"
 "$OBS_LAUNCH_ARGUMENTS_BIN"
+
+xcrun swiftc -parse-as-library "$ROOT/OBScene/WindowZoom.swift" "$ROOT/scripts/test-window-zoom.swift" -o "$BUILD_DIR/window-zoom-tests"
+"$BUILD_DIR/window-zoom-tests"
